@@ -26,7 +26,7 @@ import { getNbuExchangeRates } from 'src/rates/nbu';
 import { getOctobankRates } from 'src/rates/octobank';
 import { getExchangeRates } from 'src/rates/poytaxtbank';
 import { CentralBankRate } from 'src/rates/pragnoz';
-import { getCallAuctionInfo } from 'src/rates/prognoz';
+import { CallAuctionData, getCallAuctionInfo } from 'src/rates/prognoz';
 import { fetchSqbExchangeRates } from 'src/rates/sqb';
 import { fetchTbcBankOfficeRates } from 'src/rates/TBC';
 import { fetchTengeBankRates } from 'src/rates/tengebank';
@@ -67,6 +67,7 @@ export class TaskServiceService {
     // }
 
     private cbuScreenshotRunning = false;
+    private prognozRunning = false;
 
     private test_channel_id = -1001311323927;
     private dollrkurs_uzb_channel_id = -1002929234941;
@@ -534,6 +535,28 @@ export class TaskServiceService {
         }
     }
 
+    @Cron('0 10 * * 1-5', { timeZone: 'Asia/Tashkent' }) // 10:00, faqat ish kunlari
+    async every_day_at_10_prognoz() {
+        if (this.prognozRunning) return;
+        this.prognozRunning = true;
+        try {
+            const data = await this.waitForCallAuctionData();
+
+            if (!data) {
+                console.warn(
+                    '[PROGNOZ] Auksion natijasi belgilangan muddat ichida chiqmadi — post qilinmadi.',
+                );
+                return;
+            }
+
+            await this.send_pragnoz_call_auction(this.test_channel_id, data);
+        } catch (err) {
+            console.error('[every_day_at_10_prognoz] error:', err);
+        } finally {
+            this.prognozRunning = false;
+        }
+    }
+
     // // test every minute cron
     // @Cron(CronExpression.EVERY_30_SECONDS)
     // async every_minute_test() {
@@ -556,10 +579,6 @@ export class TaskServiceService {
      */
     @Cron(CronExpression.EVERY_HOUR)
     async every_30_seconds() {
-        // O'CHIRILGAN: uzrvb.uz/GetCallAuctionInfo.php endpointi qotib qolgan
-        // (07.10.2025 sanasidagi ma'lumotni qaytaradi), shuning uchun bu post
-        // noto'g'ri prognoz tarqatardi. Manba tiklanguncha yopib turibmiz.
-        // await this.send_pragnoz_call_auction(this.test_channel_id);
         await this.every_minutes(
             this.test_channel_id,
             'kril',
@@ -656,6 +675,81 @@ export class TaskServiceService {
             }
 
             await this.sleepMs(TaskServiceService.CBU_POLL_INTERVAL_MS);
+        }
+
+        return null;
+    }
+
+    /** Ochilish auksioni natijasini kutish oralig'i va umumiy muddati */
+    private static readonly PROGNOZ_POLL_INTERVAL_MS = 60 * 1000; // 1 daqiqa
+    private static readonly PROGNOZ_POLL_TIMEOUT_MS = 3 * 60 * 60 * 1000; // 3 soat
+
+    /** 'DD.MM.YYYY' — Toshkent vaqti bo'yicha bugungi sana */
+    private tashkentDateDdMmYyyy(d: Date = new Date()): string {
+        return d
+            .toLocaleDateString('en-GB', {
+                timeZone: 'Asia/Tashkent',
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+            })
+            .replace(/\//g, '.');
+    }
+
+    private parseAuctionNumber(v: string): number {
+        return Number(String(v ?? '').replace(/\s/g, '').replace(',', '.'));
+    }
+
+    /**
+     * Auksion natijasi haqiqiymi: sana bugungi, o'zgarish noldan farqli,
+     * narx musbat. Natija e'lon qilinguncha API bugungi sana va change "0,00"
+     * bilan joy tutuvchi javob beradi — uni post qilib bo'lmaydi.
+     */
+    private isCallAuctionReady(data: CallAuctionData | undefined): boolean {
+        if (!data) return false;
+        if ((data.day ?? '').trim() !== this.tashkentDateDdMmYyyy()) {
+            return false;
+        }
+        const change = this.parseAuctionNumber(data.change);
+        const price = this.parseAuctionNumber(data.price);
+        return (
+            Number.isFinite(change) &&
+            change !== 0 &&
+            Number.isFinite(price) &&
+            price > 0
+        );
+    }
+
+    /**
+     * Bugungi ochilish auksioni natijasi chiqishini kutadi. Chiqsa — ma'lumotni
+     * qaytaradi, muddat tugasa — null.
+     */
+    private async waitForCallAuctionData(): Promise<CallAuctionData | null> {
+        const deadline =
+            Date.now() + TaskServiceService.PROGNOZ_POLL_TIMEOUT_MS;
+
+        let logged = false;
+
+        while (Date.now() < deadline) {
+            const result = await getCallAuctionInfo();
+
+            if (!result.success) {
+                console.warn(
+                    '[PROGNOZ] auksion ma\'lumotini olishda xatolik:',
+                    result.error,
+                );
+            } else if (this.isCallAuctionReady(result.response?.data)) {
+                const data = result.response.data;
+                console.log(
+                    `[PROGNOZ] Auksion natijasi chiqdi: ${data.day} (${data.price}, ${data.direction ? '+' : '-'}${data.change})`,
+                );
+                return data;
+            } else if (!logged) {
+                console.log('[PROGNOZ] Auksion natijasi hali chiqmagan, kutilyapti...');
+                logged = true;
+            }
+
+            await this.sleepMs(TaskServiceService.PROGNOZ_POLL_INTERVAL_MS);
         }
 
         return null;
@@ -1017,24 +1111,8 @@ export class TaskServiceService {
         });
     }
 
-    async send_pragnoz_call_auction(chatId: number) {
+    async send_pragnoz_call_auction(chatId: number, data: CallAuctionData) {
         try {
-            const result = await getCallAuctionInfo();
-
-            if (!result.success || !result.response) {
-                console.error(
-                    'Failed to fetch call auction info:',
-                    result.error,
-                );
-                console.error(
-                    chatId,
-                    "❌ Ma'lumotlarni yuklashda xatolik yuz berdi.",
-                );
-                return;
-            }
-
-            const { data } = result.response;
-
             const directionText = data.direction ? "ko'tarilishi" : 'tushishi';
 
             const changeSign = data.direction ? '+' : '-';

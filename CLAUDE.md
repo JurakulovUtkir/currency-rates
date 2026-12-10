@@ -61,6 +61,7 @@ har safar ustiga yoziladi. `synchronize: true`, migration yo'q.
 |---|---|---|
 | 08:00 | har kuni | Matnli post (bozor + rasmiy kurs) |
 | 09:20 | Du–Ju | Rasm + Best-5 rasm |
+| 10:00 | Du–Ju | O'zRVB ochilish auksioni bo'yicha prognoz (kutuvchi, hozircha faqat test kanal) |
 | 14:10 | Du–Ju | Rasm (Best-5 siz) |
 | 16:10 | Du–Ju | CBU rasmiy kursi (kutuvchi — pastga qarang) |
 | har soat | har kuni | `every_30_seconds()` — nomi yolg'on, aslida `EVERY_HOUR` |
@@ -230,7 +231,12 @@ shu tekshiruv bilan ushlanadi.
 ## Bilib qo'yish kerak
 
 - `uzrvb.uz/GetCallAuctionInfo.php` — **o'lik**, `07.10.2025` sanasida qotib
-  qolgan. `send_pragnoz_call_auction()` shuning uchun o'chirilgan.
+  qolgan. Yangi endpoint: `cabinet.uzrvb.uz/api/call_auction`. Ochilish
+  auksioni natijasi e'lon qilinguncha u bugungi `day` bilan, lekin `change`
+  = `"0,00"` va `price` = bugungi rasmiy kurs (joy tutuvchi) qaytaradi; ba'zan
+  esa hali oldingi kunning ma'lumoti turadi. Shuning uchun
+  `waitForCallAuctionData()` sana bugungi, `change` ≠ 0 va `price` > 0
+  bo'lgunicha kutadi — joy tutuvchini hech qachon post qilmang.
 - `nbu.uz` vaqti-vaqti bilan `ECONNRESET` beradi. `Promise.allSettled` uni
   jim yutadi va eski NBU kursi rasmda qolaveradi.
 - `every_minutes()` da `best5.filePath` **o'chirilmaydi** — `images/` papkasi
