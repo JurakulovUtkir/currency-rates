@@ -61,7 +61,7 @@ har safar ustiga yoziladi. `synchronize: true`, migration yo'q.
 |---|---|---|
 | 08:00 | har kuni | Matnli post (bozor + rasmiy kurs) |
 | 09:20 | Du–Ju | Rasm + Best-5 rasm |
-| 10:00 | Du–Ju | O'zRVB ochilish auksioni bo'yicha prognoz (kutuvchi, hozircha faqat test kanal) |
+| 10:00 | Du–Ju | O'zRVB ochilish auksioni bo'yicha prognoz (kutuvchi; test kanal va ikkala ommaviy kanalga) |
 | 14:10 | Du–Ju | Rasm (Best-5 siz) |
 | 16:10 | Du–Ju | CBU rasmiy kursi (kutuvchi — pastga qarang) |
 | har soat | har kuni | `every_30_seconds()` — nomi yolg'on, aslida `EVERY_HOUR` |

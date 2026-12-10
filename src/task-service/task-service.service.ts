@@ -549,7 +549,24 @@ export class TaskServiceService {
                 return;
             }
 
-            await this.send_pragnoz_call_auction(this.test_channel_id, data);
+            await this.send_pragnoz_call_auction(
+                this.test_channel_id,
+                data,
+                'uz',
+                '@dollrkurs',
+            );
+            await this.send_pragnoz_call_auction(
+                this.dollrkurs_uzb_channel_id,
+                data,
+                'kril',
+                '@dollar_kurs_uzb',
+            );
+            await this.send_pragnoz_call_auction(
+                this.dollrkurs_channel_id,
+                data,
+                'uz',
+                '@dollrkurs',
+            );
         } catch (err) {
             console.error('[every_day_at_10_prognoz] error:', err);
         } finally {
@@ -1111,30 +1128,33 @@ export class TaskServiceService {
         });
     }
 
-    async send_pragnoz_call_auction(chatId: number, data: CallAuctionData) {
+    async send_pragnoz_call_auction(
+        chatId: number,
+        data: CallAuctionData,
+        language: 'uz' | 'kril',
+        handle: string,
+    ) {
         try {
-            const directionText = data.direction ? "ko'tarilishi" : 'tushishi';
+            const t = Translations[language];
+
+            const title = data.direction ? t.prognoz_up : t.prognoz_down;
 
             const changeSign = data.direction ? '+' : '-';
 
-            const message = `
-Ertaga dollar kursi ${directionText} kutilmoqda
-
-${changeSign} ${data.change} so'm
-
-Tahminiy kurs ${data.price} so'm
-
-@dollrkurs
-        `.trim();
+            const message = [
+                title,
+                `${changeSign} ${data.change} ${t.prognoz_sum}`,
+                `${t.prognoz_estimated} ${data.price} ${t.prognoz_sum}`,
+                handle,
+            ].join('\n\n');
 
             await this.bot.telegram.sendMessage(chatId, message);
 
             console.log(`Call auction prognoz sent to chat ${chatId}`);
         } catch (error) {
-            console.error('Error sending call auction prognoz:', error);
-            await this.bot.telegram.sendMessage(
-                chatId,
-                '❌ Xabar yuborishda xatolik yuz berdi.',
+            console.error(
+                `Error sending call auction prognoz to chat ${chatId}:`,
+                error,
             );
         }
     }
