@@ -26,7 +26,7 @@ import { getNbuExchangeRates } from 'src/rates/nbu';
 import { getOctobankRates } from 'src/rates/octobank';
 import { getExchangeRates } from 'src/rates/poytaxtbank';
 import { CentralBankRate } from 'src/rates/pragnoz';
-import { CallAuctionData, getCallAuctionInfo } from 'src/rates/prognoz';
+import { PultopForecast, fetchPultopForecast } from 'src/rates/pultop';
 import { fetchSqbExchangeRates } from 'src/rates/sqb';
 import { fetchTbcBankOfficeRates } from 'src/rates/TBC';
 import { fetchTengeBankRates } from 'src/rates/tengebank';
@@ -540,30 +540,35 @@ export class TaskServiceService {
         if (this.prognozRunning) return;
         this.prognozRunning = true;
         try {
-            const data = await this.waitForCallAuctionData();
+            const forecast = await this.waitForPultopForecast();
 
-            if (!data) {
+            if (!forecast) {
                 console.warn(
-                    '[PROGNOZ] Auksion natijasi belgilangan muddat ichida chiqmadi — post qilinmadi.',
+                    '[PROGNOZ] Prognoz belgilangan muddat ichida chiqmadi — post qilinmadi.',
                 );
                 return;
             }
 
+            const cbuUsd = await this.fetchTodayCbuUsd();
+
             await this.send_pragnoz_call_auction(
                 this.test_channel_id,
-                data,
+                forecast,
+                cbuUsd,
                 'uz',
                 '@dollrkurs',
             );
             await this.send_pragnoz_call_auction(
                 this.dollrkurs_uzb_channel_id,
-                data,
+                forecast,
+                cbuUsd,
                 'kril',
                 '@dollar_kurs_uzb',
             );
             await this.send_pragnoz_call_auction(
                 this.dollrkurs_channel_id,
-                data,
+                forecast,
+                cbuUsd,
                 'uz',
                 '@dollrkurs',
             );
@@ -697,79 +702,66 @@ export class TaskServiceService {
         return null;
     }
 
-    /** Ochilish auksioni natijasini kutish oralig'i va umumiy muddati */
+    /** @pul_top_uzb prognozini kutish oralig'i va umumiy muddati */
     private static readonly PROGNOZ_POLL_INTERVAL_MS = 60 * 1000; // 1 daqiqa
     private static readonly PROGNOZ_POLL_TIMEOUT_MS = 3 * 60 * 60 * 1000; // 3 soat
 
-    /** 'DD.MM.YYYY' — Toshkent vaqti bo'yicha bugungi sana */
-    private tashkentDateDdMmYyyy(d: Date = new Date()): string {
-        return d
-            .toLocaleDateString('en-GB', {
-                timeZone: 'Asia/Tashkent',
-                day: '2-digit',
-                month: '2-digit',
-                year: 'numeric',
-            })
-            .replace(/\//g, '.');
-    }
-
-    private parseAuctionNumber(v: string): number {
-        return Number(String(v ?? '').replace(/\s/g, '').replace(',', '.'));
-    }
-
     /**
-     * Auksion natijasi haqiqiymi: sana bugungi, o'zgarish noldan farqli,
-     * narx musbat. Natija e'lon qilinguncha API bugungi sana va change "0,00"
-     * bilan joy tutuvchi javob beradi — uni post qilib bo'lmaydi.
+     * @pul_top_uzb kanalida bugungi ertalabki prognoz chiqishini kutadi.
+     * Chiqsa — prognozni qaytaradi, muddat tugasa — null.
      */
-    private isCallAuctionReady(data: CallAuctionData | undefined): boolean {
-        if (!data) return false;
-        if ((data.day ?? '').trim() !== this.tashkentDateDdMmYyyy()) {
-            return false;
-        }
-        const change = this.parseAuctionNumber(data.change);
-        const price = this.parseAuctionNumber(data.price);
-        return (
-            Number.isFinite(change) &&
-            change !== 0 &&
-            Number.isFinite(price) &&
-            price > 0
-        );
-    }
-
-    /**
-     * Bugungi ochilish auksioni natijasi chiqishini kutadi. Chiqsa — ma'lumotni
-     * qaytaradi, muddat tugasa — null.
-     */
-    private async waitForCallAuctionData(): Promise<CallAuctionData | null> {
+    private async waitForPultopForecast(): Promise<PultopForecast | null> {
         const deadline =
             Date.now() + TaskServiceService.PROGNOZ_POLL_TIMEOUT_MS;
 
         let logged = false;
 
         while (Date.now() < deadline) {
-            const result = await getCallAuctionInfo();
+            try {
+                const forecast = await fetchPultopForecast();
 
-            if (!result.success) {
+                if (forecast) {
+                    console.log(
+                        `[PROGNOZ] Prognoz chiqdi: post ${forecast.postId} (${forecast.kind}${forecast.amount ?? ''})`,
+                    );
+                    return forecast;
+                }
+
+                if (!logged) {
+                    console.log('[PROGNOZ] Prognoz hali chiqmagan, kutilyapti...');
+                    logged = true;
+                }
+            } catch (err) {
                 console.warn(
-                    '[PROGNOZ] auksion ma\'lumotini olishda xatolik:',
-                    result.error,
+                    '[PROGNOZ] prognozni olishda xatolik:',
+                    err?.message ?? err,
                 );
-            } else if (this.isCallAuctionReady(result.response?.data)) {
-                const data = result.response.data;
-                console.log(
-                    `[PROGNOZ] Auksion natijasi chiqdi: ${data.day} (${data.price}, ${data.direction ? '+' : '-'}${data.change})`,
-                );
-                return data;
-            } else if (!logged) {
-                console.log('[PROGNOZ] Auksion natijasi hali chiqmagan, kutilyapti...');
-                logged = true;
             }
 
             await this.sleepMs(TaskServiceService.PROGNOZ_POLL_INTERVAL_MS);
         }
 
         return null;
+    }
+
+    /** Bugun amal qilayotgan CBU USD kursi; olinmasa undefined */
+    private async fetchTodayCbuUsd(): Promise<number | undefined> {
+        try {
+            const all = await fetchCbuRates();
+            const rate = Number(
+                String(all.find((r) => r.Ccy === 'USD')?.Rate ?? '').replace(
+                    ',',
+                    '.',
+                ),
+            );
+            return Number.isFinite(rate) && rate > 0 ? rate : undefined;
+        } catch (err) {
+            console.warn(
+                '[PROGNOZ] CBU kursini olishda xatolik:',
+                err?.message ?? err,
+            );
+            return undefined;
+        }
     }
 
     /**
@@ -1130,32 +1122,44 @@ export class TaskServiceService {
 
     async send_pragnoz_call_auction(
         chatId: number,
-        data: CallAuctionData,
+        forecast: PultopForecast,
+        cbuUsd: number | undefined,
         language: 'uz' | 'kril',
         handle: string,
     ) {
         try {
             const t = Translations[language];
+            const parts: string[] = [];
 
-            const title = data.direction ? t.prognoz_up : t.prognoz_down;
+            if (forecast.kind === 'flat') {
+                parts.push(t.prognoz_flat);
+            } else {
+                const sign = forecast.kind === 'up' ? '+' : '-';
+                parts.push(
+                    forecast.kind === 'up' ? t.prognoz_up : t.prognoz_down,
+                    `${sign} ${forecast.amount} ${t.prognoz_sum}`,
+                );
 
-            const changeSign = data.direction ? '+' : '-';
+                if (cbuUsd !== undefined) {
+                    const estimated = Math.round(
+                        cbuUsd +
+                            (forecast.kind === 'up' ? 1 : -1) * forecast.amount,
+                    );
+                    const grouped = String(estimated).replace(
+                        /\B(?=(\d{3})+(?!\d))/g,
+                        ' ',
+                    );
+                    parts.push(`${t.prognoz_estimated} ${grouped} ${t.prognoz_sum}`);
+                }
+            }
 
-            const message = [
-                title,
-                `${changeSign} ${data.change} ${t.prognoz_sum}`,
-                `${t.prognoz_estimated} ${data.price} ${t.prognoz_sum}`,
-                handle,
-            ].join('\n\n');
+            parts.push(handle);
 
-            await this.bot.telegram.sendMessage(chatId, message);
+            await this.bot.telegram.sendMessage(chatId, parts.join('\n\n'));
 
-            console.log(`Call auction prognoz sent to chat ${chatId}`);
+            console.log(`Prognoz sent to chat ${chatId}`);
         } catch (error) {
-            console.error(
-                `Error sending call auction prognoz to chat ${chatId}:`,
-                error,
-            );
+            console.error(`Error sending prognoz to chat ${chatId}:`, error);
         }
     }
 

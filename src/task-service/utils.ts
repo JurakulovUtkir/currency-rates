@@ -94,6 +94,7 @@ export const Translations = {
         prognoz_down: 'Ertaga dollar kursi tushishi kutilmoqda',
         prognoz_estimated: 'Tahminiy kurs',
         prognoz_sum: "so'm",
+        prognoz_flat: "Ertaga dollar kursida sezilarli o'zgarish kutilmayapti",
     },
     kril: {
         caption_kurs: 'ҳолатига банкларда АҚШ доллари курси',
@@ -110,5 +111,6 @@ export const Translations = {
         prognoz_down: 'Эртага доллар курси тушиши кутилмоқда',
         prognoz_estimated: 'Тахминий курс',
         prognoz_sum: 'сўм',
+        prognoz_flat: 'Эртага доллар курсида сезиларли ўзгариш кутилмаяпти',
     },
 };
