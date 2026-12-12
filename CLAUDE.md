@@ -61,7 +61,6 @@ har safar ustiga yoziladi. `synchronize: true`, migration yo'q.
 |---|---|---|
 | 08:00 | har kuni | Matnli post (bozor + rasmiy kurs) |
 | 09:20 | Du–Ju | Rasm + Best-5 rasm |
-| 10:00 | Du–Ju | @pul_top_uzb kanalining ertalabki "ПРОГНОЗ" posti bo'yicha prognoz (kutuvchi; test kanal va ikkala ommaviy kanalga) |
 | 14:10 | Du–Ju | Rasm (Best-5 siz) |
 | 16:10 | Du–Ju | CBU rasmiy kursi (kutuvchi — pastga qarang) |
 | har soat | har kuni | `every_30_seconds()` — nomi yolg'on, aslida `EVERY_HOUR` |
@@ -231,17 +230,7 @@ shu tekshiruv bilan ushlanadi.
 ## Bilib qo'yish kerak
 
 - `uzrvb.uz/GetCallAuctionInfo.php` — **o'lik**, `07.10.2025` sanasida qotib
-  qolgan. Yangi endpoint `cabinet.uzrvb.uz/api/call_auction` ishlaydi, lekin
-  prognoz posti endi uni **ishlatmaydi**. Ochilish auksioni natijasi
-  e'lon qilinguncha u bugungi `day` bilan, `change` = `"0,00"` va `price` =
-  bugungi rasmiy kurs (joy tutuvchi) qaytaradi — qayta ishlatsangiz uni
-  hech qachon post qilmang.
-- 10:00 prognozi `t.me/s/pul_top_uzb` dan o'qiladi (`rates/pultop.ts`): bugungi
-  eng birinchi "ПРОГНОЗ" posti, "Обновление" lar o'tkazib yuboriladi.
-  "Tahminiy kurs" = bugungi CBU kursi (sanasiz endpoint) ± prognoz summasi;
-  CBU olinmasa shu qator tushib qoladi. Kanal matn uslubini o'zgartirsa,
-  scraper xato tashlaydi va post chiqmaydi — noto'g'ri post chiqishidan
-  ko'ra shu yaxshi; loglarda `[PROGNOZ]` ni qidiring.
+  qolgan. `send_pragnoz_call_auction()` shuning uchun o'chirilgan.
 - `nbu.uz` vaqti-vaqti bilan `ECONNRESET` beradi. `Promise.allSettled` uni
   jim yutadi va eski NBU kursi rasmda qolaveradi.
 - `every_minutes()` da `best5.filePath` **o'chirilmaydi** — `images/` papkasi

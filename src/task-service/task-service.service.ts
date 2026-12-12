@@ -26,7 +26,7 @@ import { getNbuExchangeRates } from 'src/rates/nbu';
 import { getOctobankRates } from 'src/rates/octobank';
 import { getExchangeRates } from 'src/rates/poytaxtbank';
 import { CentralBankRate } from 'src/rates/pragnoz';
-import { PultopForecast, fetchPultopForecast } from 'src/rates/pultop';
+import { getCallAuctionInfo } from 'src/rates/prognoz';
 import { fetchSqbExchangeRates } from 'src/rates/sqb';
 import { fetchTbcBankOfficeRates } from 'src/rates/TBC';
 import { fetchTengeBankRates } from 'src/rates/tengebank';
@@ -67,7 +67,6 @@ export class TaskServiceService {
     // }
 
     private cbuScreenshotRunning = false;
-    private prognozRunning = false;
 
     private test_channel_id = -1001311323927;
     private dollrkurs_uzb_channel_id = -1002929234941;
@@ -535,50 +534,6 @@ export class TaskServiceService {
         }
     }
 
-    @Cron('0 10 * * 1-5', { timeZone: 'Asia/Tashkent' }) // 10:00, faqat ish kunlari
-    async every_day_at_10_prognoz() {
-        if (this.prognozRunning) return;
-        this.prognozRunning = true;
-        try {
-            const forecast = await this.waitForPultopForecast();
-
-            if (!forecast) {
-                console.warn(
-                    '[PROGNOZ] Prognoz belgilangan muddat ichida chiqmadi — post qilinmadi.',
-                );
-                return;
-            }
-
-            const cbuUsd = await this.fetchTodayCbuUsd();
-
-            await this.send_pragnoz_call_auction(
-                this.test_channel_id,
-                forecast,
-                cbuUsd,
-                'uz',
-                '@dollrkurs',
-            );
-            await this.send_pragnoz_call_auction(
-                this.dollrkurs_uzb_channel_id,
-                forecast,
-                cbuUsd,
-                'kril',
-                '@dollar_kurs_uzb',
-            );
-            await this.send_pragnoz_call_auction(
-                this.dollrkurs_channel_id,
-                forecast,
-                cbuUsd,
-                'uz',
-                '@dollrkurs',
-            );
-        } catch (err) {
-            console.error('[every_day_at_10_prognoz] error:', err);
-        } finally {
-            this.prognozRunning = false;
-        }
-    }
-
     // // test every minute cron
     // @Cron(CronExpression.EVERY_30_SECONDS)
     // async every_minute_test() {
@@ -601,6 +556,10 @@ export class TaskServiceService {
      */
     @Cron(CronExpression.EVERY_HOUR)
     async every_30_seconds() {
+        // O'CHIRILGAN: uzrvb.uz/GetCallAuctionInfo.php endpointi qotib qolgan
+        // (07.10.2025 sanasidagi ma'lumotni qaytaradi), shuning uchun bu post
+        // noto'g'ri prognoz tarqatardi. Manba tiklanguncha yopib turibmiz.
+        // await this.send_pragnoz_call_auction(this.test_channel_id);
         await this.every_minutes(
             this.test_channel_id,
             'kril',
@@ -700,68 +659,6 @@ export class TaskServiceService {
         }
 
         return null;
-    }
-
-    /** @pul_top_uzb prognozini kutish oralig'i va umumiy muddati */
-    private static readonly PROGNOZ_POLL_INTERVAL_MS = 60 * 1000; // 1 daqiqa
-    private static readonly PROGNOZ_POLL_TIMEOUT_MS = 3 * 60 * 60 * 1000; // 3 soat
-
-    /**
-     * @pul_top_uzb kanalida bugungi ertalabki prognoz chiqishini kutadi.
-     * Chiqsa — prognozni qaytaradi, muddat tugasa — null.
-     */
-    private async waitForPultopForecast(): Promise<PultopForecast | null> {
-        const deadline =
-            Date.now() + TaskServiceService.PROGNOZ_POLL_TIMEOUT_MS;
-
-        let logged = false;
-
-        while (Date.now() < deadline) {
-            try {
-                const forecast = await fetchPultopForecast();
-
-                if (forecast) {
-                    console.log(
-                        `[PROGNOZ] Prognoz chiqdi: post ${forecast.postId} (${forecast.kind}${forecast.amount ?? ''})`,
-                    );
-                    return forecast;
-                }
-
-                if (!logged) {
-                    console.log('[PROGNOZ] Prognoz hali chiqmagan, kutilyapti...');
-                    logged = true;
-                }
-            } catch (err) {
-                console.warn(
-                    '[PROGNOZ] prognozni olishda xatolik:',
-                    err?.message ?? err,
-                );
-            }
-
-            await this.sleepMs(TaskServiceService.PROGNOZ_POLL_INTERVAL_MS);
-        }
-
-        return null;
-    }
-
-    /** Bugun amal qilayotgan CBU USD kursi; olinmasa undefined */
-    private async fetchTodayCbuUsd(): Promise<number | undefined> {
-        try {
-            const all = await fetchCbuRates();
-            const rate = Number(
-                String(all.find((r) => r.Ccy === 'USD')?.Rate ?? '').replace(
-                    ',',
-                    '.',
-                ),
-            );
-            return Number.isFinite(rate) && rate > 0 ? rate : undefined;
-        } catch (err) {
-            console.warn(
-                '[PROGNOZ] CBU kursini olishda xatolik:',
-                err?.message ?? err,
-            );
-            return undefined;
-        }
     }
 
     /**
@@ -1120,46 +1017,47 @@ export class TaskServiceService {
         });
     }
 
-    async send_pragnoz_call_auction(
-        chatId: number,
-        forecast: PultopForecast,
-        cbuUsd: number | undefined,
-        language: 'uz' | 'kril',
-        handle: string,
-    ) {
+    async send_pragnoz_call_auction(chatId: number) {
         try {
-            const t = Translations[language];
-            const parts: string[] = [];
+            const result = await getCallAuctionInfo();
 
-            if (forecast.kind === 'flat') {
-                parts.push(t.prognoz_flat);
-            } else {
-                const sign = forecast.kind === 'up' ? '+' : '-';
-                parts.push(
-                    forecast.kind === 'up' ? t.prognoz_up : t.prognoz_down,
-                    `${sign} ${forecast.amount} ${t.prognoz_sum}`,
+            if (!result.success || !result.response) {
+                console.error(
+                    'Failed to fetch call auction info:',
+                    result.error,
                 );
-
-                if (cbuUsd !== undefined) {
-                    const estimated = Math.round(
-                        cbuUsd +
-                            (forecast.kind === 'up' ? 1 : -1) * forecast.amount,
-                    );
-                    const grouped = String(estimated).replace(
-                        /\B(?=(\d{3})+(?!\d))/g,
-                        ' ',
-                    );
-                    parts.push(`${t.prognoz_estimated} ${grouped} ${t.prognoz_sum}`);
-                }
+                console.error(
+                    chatId,
+                    "❌ Ma'lumotlarni yuklashda xatolik yuz berdi.",
+                );
+                return;
             }
 
-            parts.push(handle);
+            const { data } = result.response;
 
-            await this.bot.telegram.sendMessage(chatId, parts.join('\n\n'));
+            const directionText = data.direction ? "ko'tarilishi" : 'tushishi';
 
-            console.log(`Prognoz sent to chat ${chatId}`);
+            const changeSign = data.direction ? '+' : '-';
+
+            const message = `
+Ertaga dollar kursi ${directionText} kutilmoqda
+
+${changeSign} ${data.change} so'm
+
+Tahminiy kurs ${data.price} so'm
+
+@dollrkurs
+        `.trim();
+
+            await this.bot.telegram.sendMessage(chatId, message);
+
+            console.log(`Call auction prognoz sent to chat ${chatId}`);
         } catch (error) {
-            console.error(`Error sending prognoz to chat ${chatId}:`, error);
+            console.error('Error sending call auction prognoz:', error);
+            await this.bot.telegram.sendMessage(
+                chatId,
+                '❌ Xabar yuborishda xatolik yuz berdi.',
+            );
         }
     }
 

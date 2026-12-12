@@ -7,6 +7,8 @@ export interface CallAuctionData {
 }
 
 export interface CallAuctionResponse {
+    status: string;
+    message: string;
     data: CallAuctionData;
 }
 
@@ -21,11 +23,10 @@ export async function getCallAuctionInfo(): Promise<ApiResult> {
         const requestOptions: RequestInit = {
             method: 'GET',
             redirect: 'follow',
-            signal: AbortSignal.timeout(15_000),
         };
 
         const response = await fetch(
-            'https://cabinet.uzrvb.uz/api/call_auction',
+            'https://uzrvb.uz/GetCallAuctionInfo.php',
             requestOptions,
         );
 
